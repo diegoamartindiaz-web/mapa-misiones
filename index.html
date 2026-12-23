@@ -5,6 +5,11 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <title>Mapa de misiones</title>
+<link rel="manifest" href="/manifest.json">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-title" content="Misiones">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="theme-color" content="#170f2b">
 <style>
 :root{color-scheme:dark}
 *{box-sizing:border-box}
@@ -28,6 +33,7 @@ a{color:#4be0c6}
 <main>
 <header><h1>Misiones</h1><strong id="xp"></strong></header>
 <p id="msg" role="status"></p>
+<button id="install" hidden>Instalar app</button>
 <form id="login" hidden>
 <input id="email" type="email" placeholder="Correo" autocomplete="username" required>
 <input id="pass" type="password" placeholder="Contraseña" autocomplete="current-password" required>
@@ -46,7 +52,7 @@ a{color:#4be0c6}
 </form>
 <div id="list"></div>
 <button id="out">Cerrar sesión</button>
-<small>Versión 0.2</small>
+<small>Versión 0.3</small>
 </section>
 </main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
@@ -136,6 +142,11 @@ say(error?'No se ha podido entrar. Revisa el correo y la contraseña.':'');
 };
 $('out').onclick=()=>db.auth.signOut();
 db.auth.onAuthStateChange((_,s)=>{$('login').hidden=!!s;$('app').hidden=!s;if(s)setTimeout(load);else{ms=[];$('xp').textContent=''}});
+</script>
+<script>
+let prompt_;
+addEventListener('beforeinstallprompt',e=>{e.preventDefault();prompt_=e;document.getElementById('install').hidden=false});
+document.getElementById('install').onclick=e=>{prompt_.prompt();e.target.hidden=true};
 </script>
 </body>
 </html>
