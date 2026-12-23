@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Mapa de misiones</title>
+<style>
+:root{color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:#170f2b;color:#f6ecff;font:16px/1.4 system-ui,sans-serif;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+main{max-width:460px;margin:auto;padding:12px}
+input,textarea,button{font:inherit;width:100%;padding:11px;margin-top:8px;border-radius:12px;border:2px solid #4a3a70;background:#241a40;color:inherit}
+button{font-weight:700}
+.hot{background:#ff4fa0;border-color:#ff4fa0;color:#170f2b}
+header{display:flex;justify-content:space-between;align-items:center}
+svg{width:100%;background:#10283f;border-radius:20px}
+.m{background:#241a40;border-radius:14px;padding:12px;margin-top:10px}
+.m.done{opacity:.55}
+.row{display:flex;gap:8px}
+a{color:#4be0c6}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+<header><h1>Misiones</h1><strong id="xp"></strong></header>
+<p id="msg" role="status"></p>
+<form id="login" hidden>
+<input id="email" type="email" placeholder="Correo" autocomplete="username" required>
+<input id="pass" type="password" placeholder="Contraseña" autocomplete="current-password" required>
+<button class="hot">Entrar</button>
+</form>
+<section id="app" hidden>
+<svg id="map" viewBox="0 0 360 300" aria-label="Mapa de misiones"></svg>
+<textarea id="t" rows="3" placeholder="Mañana a las 10 dentista en Calle Mayor 5. Comprar pan"></textarea>
+<button class="hot" id="add">Crear misiones</button>
+<div id="list"></div>
+<button id="out">Cerrar sesión</button>
+<small>Versión 0.1</small>
+</section>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script>
+const db=supabase.createClient('https://njvvqigbjrsiuuupehzw.supabase.co','sb_publishable_LEaku5sP4GhCjpyFq0l7Jw_EufoSqp2');
+const $=i=>document.getElementById(i);
+const esc=s=>String(s).replace(/[&<>"]/g,c=>'&#'+c.charCodeAt(0)+';');
+const say=t=>$('msg').textContent=t;
+let ms=[],cfg={xp_por_mision:100,emoticonos:{}};
+
+async function load(){
+const a=await db.from('ajustes').select();
+(a.data||[]).forEach(r=>cfg[r.clave]=r.valor);
+const r=await db.from('misiones').select().order('fecha').order('hora');
+if(r.error)return say('No se han podido cargar las misiones: '+r.error.message);
+ms=r.data;draw();
+}
+function draw(){
+const pos=i=>({x:45+(i%5)*68,y:45+(Math.floor(i/5)%4)*70+(i%2)*20});
+const left=ms.map((m,i)=>({m,...pos(i)})).filter(p=>!p.m.completada);
+$('map').innerHTML='<path d="M20 80H340M20 150H340M20 225H340M80 20V280M190 20V280M290 20V280" stroke="#4a3a70" stroke-width="9"/>'+
+`<polyline points="${left.map(p=>p.x+','+p.y)}" fill="none" stroke="#ff4fa0" stroke-width="3" stroke-dasharray="7 6"/>`+
+ms.slice(0,20).map((m,i)=>{const p=pos(i);return`<circle cx="${p.x}" cy="${p.y}" r="17" fill="${m.completada?'#4be0c6':'#241a40'}" stroke="#f6ecff"/><text x="${p.x}" y="${p.y+6}" text-anchor="middle">${esc(m.emoji)}</text>`}).join('');
+$('xp').textContent=ms.filter(m=>m.completada).length*cfg.xp_por_mision+' XP';
+$('list').innerHTML=ms.map(m=>`<div class="m ${m.completada?'done':''}"><strong>${esc(m.emoji)} ${esc(m.descripcion)}</strong><div>${esc([m.fecha,m.hora&&m.hora.slice(0,5),m.lugar].filter(Boolean).join(', '))}</div>${m.lugar?`<a target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(m.lugar)}">Abrir en Google Maps</a>`:''}<div class="row"><button data-id="${m.id}" data-a="done">${m.completada?'Reabrir':'Completar'}</button><button data-id="${m.id}" data-a="del">Borrar</button></div></div>`).join('')||'<p>Aún no hay misiones. Escribe o dicta la primera.</p>';
+}
+function parse(t){
+const d=new Date();let f=null;
+if(/pasado mañana/i.test(t))d.setDate(d.getDate()+2),f=d;
+else if(/mañana/i.test(t.replace(/(de|por) la mañana/gi,'')))d.setDate(d.getDate()+1),f=d;
+else if(/\bhoy\b/i.test(t))f=d;
+const h=t.match(/a las? (\d{1,2})(?:[:.](\d{2}))?( de la (?:tarde|noche))?/i);
+let hora=null;if(h){let H=+h[1];if(h[3]&&H<12)H+=12;if(H<24&&+(h[2]||0)<60)hora=H+':'+(h[2]||'00')}
+const l=t.match(/\ben (.+?)(?= a las? \d|,|$)/i);
+const e=Object.entries(cfg.emoticonos).find(([k])=>new RegExp(k,'i').test(t));
+return{descripcion:t.slice(0,500),lugar:l?l[1]:null,fecha:f&&f.toLocaleDateString('sv'),hora,emoji:e?e[1]:'📍'};
+}
+$('add').onclick=async()=>{
+const rows=$('t').value.split(/\n|;|\.(?!\d)/).map(s=>s.trim()).filter(s=>s.length>2).map(parse);
+if(!rows.length)return say('Escribe al menos una tarea.');
+$('add').disabled=true;
+const{error}=await db.from('misiones').insert(rows);
+$('add').disabled=false;
+if(error)return say('No se ha guardado: '+error.message);
+$('t').value='';say('Misiones creadas: '+rows.length);load();
+};
+$('list').onclick=async e=>{
+const{id,a}=e.target.dataset;if(!id)return;
+const q=db.from('misiones');
+const m=ms.find(x=>x.id===id);
+const{error}=a==='del'?await q.delete().eq('id',id):await q.update({completada:!m.completada}).eq('id',id);
+if(error)return say('No se ha guardado: '+error.message);
+say(a==='done'&&!m.completada?'Misión superada':'');load();
+};
+$('login').onsubmit=async e=>{e.preventDefault();
+const{error}=await db.auth.signInWithPassword({email:$('email').value,password:$('pass').value});
+say(error?'No se ha podido entrar. Revisa el correo y la contraseña.':'');
+};
+$('out').onclick=()=>db.auth.signOut();
+db.auth.onAuthStateChange((_,s)=>{$('login').hidden=!!s;$('app').hidden=!s;if(s)setTimeout(load);else{ms=[];$('xp').textContent=''}});
+</script>
+</body>
+</html>
