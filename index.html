@@ -27,11 +27,15 @@ header{display:flex;justify-content:space-between;align-items:center}
 .row{display:flex;gap:8px}
 a{color:#4be0c6}
 [hidden]{display:none!important}
+header{justify-content:flex-start;gap:12px}header h1{flex:1}
+#menu{width:auto;margin:0}#nav button{text-align:left}
+label.av{display:inline-flex;gap:6px;align-items:center;margin:8px 12px 0 0}label.av input{width:auto;margin:0}
 </style>
 </head>
 <body>
 <main>
-<header><h1>Misiones</h1><strong id="xp"></strong></header>
+<header><button id="menu" aria-label="Menú" aria-expanded="false" hidden>☰</button><h1 id="title">Misiones</h1><strong id="xp"></strong></header>
+<nav id="nav" hidden><button data-v="home">Home</button><button data-v="arch">Archivo</button><button data-v="conf">Configuración</button></nav>
 <p id="msg" role="status"></p>
 <button id="install" hidden>Instalar app</button>
 <form id="login" hidden>
@@ -40,6 +44,7 @@ a{color:#4be0c6}
 <button class="hot">Entrar</button>
 </form>
 <section id="app" hidden>
+<div id="home">
 <div id="map"></div>
 <form id="new">
 <textarea id="desc" rows="2" maxlength="500" placeholder="Descripción" required></textarea>
@@ -48,11 +53,23 @@ a{color:#4be0c6}
 <input id="date" type="date" aria-label="Fecha">
 <div class="row"><select id="hh" aria-label="Hora"></select><select id="mm" aria-label="Minutos"></select></div>
 <div class="ic" id="icons"></div>
+<div><small>Avisarme (puedes marcar varios)</small><br>
+<label class="av"><input type="checkbox" name="av" value="30">30 min antes</label><label class="av"><input type="checkbox" name="av" value="60">1 h antes</label><label class="av"><input type="checkbox" name="av" value="120">2 h antes</label><label class="av"><input type="checkbox" name="av" value="1440">24 h antes</label></div>
 <button class="hot" id="add">Guardar misión</button>
 </form>
 <div id="list"></div>
+</div>
+<div id="arch" hidden></div>
+<form id="conf" hidden>
+<input id="nom" placeholder="Nombre" autocomplete="given-name">
+<input id="ape" placeholder="Apellido" autocomplete="family-name">
+<input id="city" placeholder="Ciudad predeterminada" autocomplete="off">
+<div id="citysug" class="sug"></div>
+<button class="hot">Guardar configuración</button>
+<button type="button" id="notif">Activar notificaciones en este móvil</button>
+</form>
 <button id="out">Cerrar sesión</button>
-<small>Versión 0.3</small>
+<small>Versión 0.4</small>
 </section>
 </main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
@@ -66,6 +83,8 @@ let ms=[],cfg={xp_por_mision:100,emoticonos:{}};
 async function load(){
 const a=await db.from('ajustes').select();
 (a.data||[]).forEach(r=>cfg[r.clave]=r.valor);
+const p=await db.from('perfiles').select().maybeSingle();
+perfil=p.data||{};$('nom').value=perfil.nombre||'';$('ape').value=perfil.apellido||'';$('city').value=perfil.ciudad||'';
 const r=await db.from('misiones').select().order('fecha').order('hora');
 if(r.error)return say('No se han podido cargar las misiones: '+r.error.message);
 ms=r.data;maps();draw();
@@ -90,58 +109,96 @@ const sc=document.createElement('script');
 sc.src='https://maps.googleapis.com/maps/api/js?loading=async&callback=initMap&language=es&region=ES&key='+encodeURIComponent(cfg.google_maps_key);
 document.head.append(sc);
 }
-$('place').oninput=()=>{
-picked=null;clearTimeout(timer);const q=$('place').value.trim(),n=++seq;$('sug').innerHTML='';
-if(q.length<3||!gmap)return;
-timer=setTimeout(async()=>{try{
+function suggest(input,box,opts,onPick){
+let t,n=0;
+$(input).oninput=()=>{
+onPick(null);clearTimeout(t);const q=$(input).value.trim(),k=++n;$(box).innerHTML='';
+if(q.length<3||!window.google?.maps?.importLibrary)return;
+t=setTimeout(async()=>{try{
 const{AutocompleteSuggestion,AutocompleteSessionToken}=await google.maps.importLibrary('places');
 token=token||new AutocompleteSessionToken();
-const{suggestions}=await AutocompleteSuggestion.fetchAutocompleteSuggestions({input:q,sessionToken:token,language:'es',region:'es'});
-if(n!==seq)return;
+const{suggestions}=await AutocompleteSuggestion.fetchAutocompleteSuggestions({input:q,sessionToken:token,language:'es',region:'es',...opts()});
+if(k!==n)return;
 for(const x of suggestions){if(!x.placePrediction)continue;
 const b=document.createElement('button');b.type='button';b.textContent=x.placePrediction.text.toString();
 b.onclick=async()=>{try{const p=x.placePrediction.toPlace();await p.fetchFields({fields:['displayName','formattedAddress','location']});
-token=null;seq++;picked={lat:p.location.lat(),lng:p.location.lng()};
-$('place').value=[p.displayName,p.formattedAddress].filter(Boolean).join(', ');$('sug').innerHTML='';gmap.setCenter(picked);gmap.setZoom(16)}catch(e){say('No se ha podido cargar ese lugar.')}};
-$('sug').append(b)}
-if(!$('sug').children.length)$('sug').textContent='Sin resultados.';
-}catch(e){say('La búsqueda de lugares ha fallado. Revisa la clave de Google Maps.')}},350);
+token=null;n++;$(input).value=[p.displayName,p.formattedAddress].filter(Boolean).join(', ');$(box).innerHTML='';onPick({lat:p.location.lat(),lng:p.location.lng()})}catch(e){say('No se ha podido cargar ese lugar.')}};
+$(box).append(b)}
+if(!$(box).children.length)$(box).textContent='Sin resultados.';
+}catch(e){say('La búsqueda de lugares ha fallado.')}},350);
 };
+}
+let perfil={},cityPos=null;
+suggest('place','sug',()=>perfil.lat!=null?{locationBias:{center:{lat:perfil.lat,lng:perfil.lng},radius:30000}}:{},p=>{picked=p;if(p&&gmap){gmap.setCenter(p);gmap.setZoom(16)}});
+suggest('city','citysug',()=>({includedPrimaryTypes:['(cities)']}),p=>cityPos=p);
 function draw(){
 if(gmap){
 pins.forEach(p=>p.map=null);pins=[];const box=new google.maps.LatLngBounds();
-ms.filter(m=>m.lat!=null).forEach(m=>{const el=document.createElement('div');el.textContent=m.completada?'✅':m.emoji;el.style.fontSize='30px';
+ms.filter(m=>m.lat!=null&&!m.completada).forEach(m=>{const el=document.createElement('div');el.textContent=m.emoji;el.style.fontSize='30px';
 const position={lat:m.lat,lng:m.lng};pins.push(new google.maps.marker.AdvancedMarkerElement({map:gmap,position,content:el,title:m.descripcion}));box.extend(position)});
-if(pins.length===1){gmap.setCenter(box.getCenter());gmap.setZoom(15)}else if(pins.length)gmap.fitBounds(box);
+if(pins.length===1){gmap.setCenter(box.getCenter());gmap.setZoom(15)}else if(pins.length)gmap.fitBounds(box);else if(perfil.lat!=null){gmap.setCenter({lat:perfil.lat,lng:perfil.lng});gmap.setZoom(13)}
 }
 $('xp').textContent=ms.filter(m=>m.completada).length*cfg.xp_por_mision+' XP';
-$('list').innerHTML=ms.map(m=>`<div class="m ${m.completada?'done':''}"><strong>${esc(m.emoji)} ${esc(m.descripcion)}</strong><div>${esc([m.fecha,m.hora&&m.hora.slice(0,5),m.lugar].filter(Boolean).join(', '))}</div>${m.lugar?`<a target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(m.lat!=null?m.lat+','+m.lng:m.lugar)}">Abrir en Google Maps</a>`:''}<div class="row"><button data-id="${m.id}" data-a="done">${m.completada?'Reabrir':'Completar'}</button><button data-id="${m.id}" data-a="del">Borrar</button></div></div>`).join('')||'<p>Aún no hay misiones.</p>';
+const card=m=>`<div class="m"><strong>${esc(m.emoji)} ${esc(m.descripcion)}</strong><div>${esc([m.fecha,m.hora&&m.hora.slice(0,5),m.lugar].filter(Boolean).join(', '))}</div>${m.lugar?`<a target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(m.lat!=null?m.lat+','+m.lng:m.lugar)}">Abrir en Google Maps</a>`:''}<div class="row"><button data-id="${m.id}" data-a="done">${m.completada?'Reabrir':'Completar'}</button><button data-id="${m.id}" data-a="del">Borrar</button></div></div>`;
+$('list').innerHTML=ms.filter(m=>!m.completada).map(card).join('')||'<p>No tienes misiones pendientes.</p>';
+const day=m=>m.fecha||m.created_at.slice(0,10),groups={};
+ms.filter(m=>m.completada).sort((x,y)=>day(y).localeCompare(day(x))).forEach(m=>{const k=new Date(day(m)+'T12:00').toLocaleDateString('es-ES',{month:'long',year:'numeric'});(groups[k]=groups[k]||[]).push(m)});
+$('arch').innerHTML=Object.entries(groups).map(([k,v])=>`<h2>${k[0].toUpperCase()+k.slice(1)}</h2>`+v.map(card).join('')).join('')||'<p>Todavía no has completado ninguna misión.</p>';
 }
 $('new').onsubmit=async e=>{
 e.preventDefault();
 const h=$('hh').value,m=$('mm').value,desc=$('desc').value.trim();
 if(!desc)return say('Escribe una descripción.');
 if(!h&&m)return say('Elige también la hora.');
+const avisos=[...document.querySelectorAll('[name=av]:checked')].map(c=>+c.value);
+if(avisos.length&&!($('date').value&&h))return say('Para recibir avisos, pon fecha y hora.');
 $('add').disabled=true;
-const{error}=await db.from('misiones').insert({descripcion:desc,lugar:$('place').value.trim()||null,lat:picked?.lat??null,lng:picked?.lng??null,fecha:$('date').value||null,hora:h?h+':'+(m||'00'):null,emoji:icon});
+const{error}=await db.from('misiones').insert({descripcion:desc,lugar:$('place').value.trim()||null,lat:picked?.lat??null,lng:picked?.lng??null,fecha:$('date').value||null,hora:h?h+':'+(m||'00'):null,emoji:icon,avisos,inicio:$('date').value&&h?new Date($('date').value+'T'+h+':'+(m||'00')).toISOString():null});
 $('add').disabled=false;
 if(error)return say('No se ha guardado: '+error.message);
 $('new').reset();picked=null;icon='📍';paint();$('sug').innerHTML='';say('Misión guardada');load();
 };
-$('list').onclick=async e=>{
+$('app').addEventListener('click',async e=>{
 const{id,a}=e.target.dataset;if(!id)return;
 const q=db.from('misiones');
 const m=ms.find(x=>x.id===id);
 const{error}=a==='del'?await q.delete().eq('id',id):await q.update({completada:!m.completada}).eq('id',id);
 if(error)return say('No se ha guardado: '+error.message);
-say(a==='done'&&!m.completada?'Misión superada':'');load();
+say(a==='done'&&!m.completada?'Misión superada. La tienes en Archivo.':'');load();
+});
+function view(v){
+['home','arch','conf'].forEach(x=>$(x).hidden=x!==v);
+$('title').textContent={home:'Misiones',arch:'Archivo',conf:'Configuración'}[v];
+$('nav').hidden=true;$('menu').setAttribute('aria-expanded',false);say('');
+}
+$('menu').onclick=()=>{$('nav').hidden=!$('nav').hidden;$('menu').setAttribute('aria-expanded',!$('nav').hidden)};
+$('nav').onclick=e=>{if(e.target.dataset.v)view(e.target.dataset.v)};
+$('conf').onsubmit=async e=>{e.preventDefault();
+const city=$('city').value.trim();
+if(city&&city!==perfil.ciudad&&!cityPos)return say('Elige la ciudad en las sugerencias.');
+const pos=!city?{lat:null,lng:null}:cityPos||{lat:perfil.lat,lng:perfil.lng};
+const row={nombre:$('nom').value.trim(),apellido:$('ape').value.trim(),ciudad:city,...pos};
+const{error}=await db.from('perfiles').upsert(row);
+if(error)return say('No se ha guardado: '+error.message);
+perfil=row;say('Configuración guardada.');draw();
 };
+if('serviceWorker' in navigator)navigator.serviceWorker.register('/sw.js');
+$('notif').onclick=async()=>{try{
+if(!('PushManager' in window)||!('Notification' in window))return say('Este navegador no admite avisos. En iPhone, abre la app instalada.');
+if(await Notification.requestPermission()!=='granted')return say('Has bloqueado los avisos. Actívalos en los ajustes del móvil.');
+if(!cfg.vapid_publica)return say('Los avisos aún no están listos. Prueba en un par de minutos.');
+const reg=await navigator.serviceWorker.ready;
+const k=Uint8Array.from(atob(cfg.vapid_publica.replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0));
+const sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:k});
+const{error}=await db.from('push_subs').upsert({endpoint:sub.endpoint,sub:sub.toJSON()});
+say(error?'No se ha guardado: '+error.message:'Avisos activados en este móvil.');
+}catch(e){say('No se han podido activar los avisos.')}};
 $('login').onsubmit=async e=>{e.preventDefault();
 const{error}=await db.auth.signInWithPassword({email:$('email').value,password:$('pass').value});
 say(error?'No se ha podido entrar. Revisa el correo y la contraseña.':'');
 };
 $('out').onclick=()=>db.auth.signOut();
-db.auth.onAuthStateChange((_,s)=>{$('login').hidden=!!s;$('app').hidden=!s;if(s)setTimeout(load);else{ms=[];$('xp').textContent=''}});
+db.auth.onAuthStateChange((_,s)=>{$('login').hidden=!!s;$('menu').hidden=!s;if(!s)$('nav').hidden=true;$('app').hidden=!s;if(s)setTimeout(load);else{ms=[];$('xp').textContent=''}});
 </script>
 <script>
 let prompt_;
