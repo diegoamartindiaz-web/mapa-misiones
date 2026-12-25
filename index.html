@@ -27,6 +27,12 @@ header{display:flex;justify-content:space-between;align-items:center}
 .row{display:flex;gap:8px}
 a{color:#4be0c6}
 [hidden]{display:none!important}
+#cal .row button{margin:0 0 8px}#cal .on{border-color:#ff4fa0}
+.ev{display:block;text-align:left;color:#170f2b;border:0;border-radius:8px;padding:7px 9px;margin-top:4px;font-size:.9rem}
+.ev.done{opacity:.5;text-decoration:line-through}
+.day{border-top:1px solid #4a3a70;padding:8px 0;min-height:44px}.today>b{color:#4be0c6}
+.month{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:2px}.month .day{font-size:.75rem;min-height:70px}
+.month .ev{font-size:.65rem;padding:2px;margin-top:2px;white-space:nowrap;overflow:hidden}
 header{justify-content:flex-start;gap:12px}header h1{flex:1}
 #menu{width:auto;margin:0}#nav button{text-align:left}
 label.av{display:inline-flex;gap:6px;align-items:center;margin:8px 12px 0 0}label.av input{width:auto;margin:0}
@@ -35,7 +41,7 @@ label.av{display:inline-flex;gap:6px;align-items:center;margin:8px 12px 0 0}labe
 <body>
 <main>
 <header><button id="menu" aria-label="Menú" aria-expanded="false" hidden>☰</button><h1 id="title">Misiones</h1><strong id="xp"></strong></header>
-<nav id="nav" hidden><button data-v="home">Home</button><button data-v="arch">Archivo</button><button data-v="conf">Configuración</button></nav>
+<nav id="nav" hidden><button data-v="home">Home</button><button data-v="cal">Calendario</button><button data-v="arch">Archivo</button><button data-v="conf">Configuración</button></nav>
 <p id="msg" role="status"></p>
 <button id="install" hidden>Instalar app</button>
 <form id="login" hidden>
@@ -56,10 +62,16 @@ label.av{display:inline-flex;gap:6px;align-items:center;margin:8px 12px 0 0}labe
 <div><small>Avisarme (puedes marcar varios)</small><br>
 <label class="av"><input type="checkbox" name="av" value="30">30 min antes</label><label class="av"><input type="checkbox" name="av" value="60">1 h antes</label><label class="av"><input type="checkbox" name="av" value="120">2 h antes</label><label class="av"><input type="checkbox" name="av" value="1440">24 h antes</label></div>
 <button class="hot" id="add">Guardar misión</button>
+<button type="button" id="cancel" hidden>Cancelar edición</button>
 </form>
 <div id="list"></div>
 </div>
 <div id="arch" hidden></div>
+<div id="cal" hidden>
+<div class="row"><button id="wk">Semana</button><button id="mo">Mes</button></div>
+<div class="row"><button id="prev" aria-label="Anterior">‹</button><button id="hoy">Hoy</button><button id="next" aria-label="Siguiente">›</button></div>
+<h2 id="range"></h2><div id="grid"></div>
+</div>
 <form id="conf" hidden>
 <input id="nom" placeholder="Nombre" autocomplete="given-name">
 <input id="ape" placeholder="Apellido" autocomplete="family-name">
@@ -69,7 +81,7 @@ label.av{display:inline-flex;gap:6px;align-items:center;margin:8px 12px 0 0}labe
 <button type="button" id="notif">Activar notificaciones en este móvil</button>
 </form>
 <button id="out">Cerrar sesión</button>
-<small>Versión 0.4</small>
+<small>Versión 0.5</small>
 </section>
 </main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
@@ -132,6 +144,7 @@ let perfil={},cityPos=null;
 suggest('place','sug',()=>perfil.lat!=null?{locationBias:{center:{lat:perfil.lat,lng:perfil.lng},radius:30000}}:{},p=>{picked=p;if(p&&gmap){gmap.setCenter(p);gmap.setZoom(16)}});
 suggest('city','citysug',()=>({includedPrimaryTypes:['(cities)']}),p=>cityPos=p);
 function draw(){
+drawCal();
 if(gmap){
 pins.forEach(p=>p.map=null);pins=[];const box=new google.maps.LatLngBounds();
 ms.filter(m=>m.lat!=null&&!m.completada).forEach(m=>{const el=document.createElement('div');el.textContent=m.emoji;el.style.fontSize='30px';
@@ -139,11 +152,53 @@ const position={lat:m.lat,lng:m.lng};pins.push(new google.maps.marker.AdvancedMa
 if(pins.length===1){gmap.setCenter(box.getCenter());gmap.setZoom(15)}else if(pins.length)gmap.fitBounds(box);else if(perfil.lat!=null){gmap.setCenter({lat:perfil.lat,lng:perfil.lng});gmap.setZoom(13)}
 }
 $('xp').textContent=ms.filter(m=>m.completada).length*cfg.xp_por_mision+' XP';
-const card=m=>`<div class="m"><strong>${esc(m.emoji)} ${esc(m.descripcion)}</strong><div>${esc([m.fecha,m.hora&&m.hora.slice(0,5),m.lugar].filter(Boolean).join(', '))}</div>${m.lugar?`<a target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(m.lat!=null?m.lat+','+m.lng:m.lugar)}">Abrir en Google Maps</a>`:''}<div class="row"><button data-id="${m.id}" data-a="done">${m.completada?'Reabrir':'Completar'}</button><button data-id="${m.id}" data-a="del">Borrar</button></div></div>`;
+const card=m=>`<div class="m"><strong>${esc(m.emoji)} ${esc(m.descripcion)}</strong><div>${esc([m.fecha,m.hora&&m.hora.slice(0,5),m.lugar].filter(Boolean).join(', '))}</div>${m.lugar?`<a target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(m.lat!=null?m.lat+','+m.lng:m.lugar)}">Abrir en Google Maps</a>`:''}<div class="row"><button data-id="${m.id}" data-a="done">${m.completada?'Reabrir':'Completar'}</button><button data-id="${m.id}" data-a="edit">Editar</button><button data-id="${m.id}" data-a="del">Borrar</button></div></div>`;
 $('list').innerHTML=ms.filter(m=>!m.completada).map(card).join('')||'<p>No tienes misiones pendientes.</p>';
 const day=m=>m.fecha||m.created_at.slice(0,10),groups={};
 ms.filter(m=>m.completada).sort((x,y)=>day(y).localeCompare(day(x))).forEach(m=>{const k=new Date(day(m)+'T12:00').toLocaleDateString('es-ES',{month:'long',year:'numeric'});(groups[k]=groups[k]||[]).push(m)});
 $('arch').innerHTML=Object.entries(groups).map(([k,v])=>`<h2>${k[0].toUpperCase()+k.slice(1)}</h2>`+v.map(card).join('')).join('')||'<p>Todavía no has completado ninguna misión.</p>';
+}
+const COLORS={'➕':'#ff7a7a','🧺':'#ffd23f','👪':'#4be0c6','❤️':'#ff8ad0','💼':'#6cc4ff','📍':'#c4a7ff'};
+let mode='week',ref=new Date(),editing=null;
+const iso=d=>d.toLocaleDateString('sv');
+const monday=d=>{const x=new Date(d.getFullYear(),d.getMonth(),d.getDate(),12);x.setDate(x.getDate()-(x.getDay()+6)%7);return x};
+const plus=(d,n)=>{const x=new Date(d);x.setDate(x.getDate()+n);return x};
+const fmt=(d,o)=>d.toLocaleDateString('es-ES',o);
+function drawCal(){
+const month=mode==='month',first=new Date(ref.getFullYear(),ref.getMonth(),1,12),start=monday(month?first:ref);
+const cells=month?Math.ceil(((first.getDay()+6)%7+new Date(ref.getFullYear(),ref.getMonth()+1,0).getDate())/7)*7:7;
+$('wk').className=month?'':'on';$('mo').className=month?'on':'';
+$('range').textContent=month?fmt(first,{month:'long',year:'numeric'}):fmt(start,{day:'numeric',month:'short'})+' – '+fmt(plus(start,6),{day:'numeric',month:'short',year:'numeric'});
+let h=month?['L','M','X','J','V','S','D'].map(x=>`<b>${x}</b>`).join(''):'';
+for(let i=0;i<cells;i++){
+const d=plus(start,i),k=iso(d);
+if(month&&d.getMonth()!==ref.getMonth()){h+='<div class="day"></div>';continue}
+const ev=ms.filter(m=>m.fecha===k).sort((a,b)=>(a.hora||'').localeCompare(b.hora||''));
+h+=`<div class="day ${k===iso(new Date())?'today':''}"><b>${month?d.getDate():fmt(d,{weekday:'long',day:'numeric'})}</b>`+ev.map(m=>`<button type="button" class="ev ${m.completada?'done':''}" style="background:${COLORS[m.emoji]||COLORS['📍']}" data-id="${m.id}" data-a="edit" title="${esc(m.descripcion)}">${esc(month?m.emoji+' '+m.descripcion:[m.emoji,m.hora&&m.hora.slice(0,5),m.descripcion].filter(Boolean).join(' '))}</button>`).join('')+'</div>';
+}
+$('grid').className=month?'month':'';$('grid').innerHTML=h;
+}
+function move(n){ref=mode==='month'?new Date(ref.getFullYear(),ref.getMonth()+n,1,12):plus(ref,7*n);drawCal()}
+$('prev').onclick=()=>move(-1);$('next').onclick=()=>move(1);
+$('hoy').onclick=()=>{ref=new Date();drawCal()};
+$('wk').onclick=()=>{mode='week';drawCal()};$('mo').onclick=()=>{mode='month';drawCal()};
+function resetForm(){
+editing=null;picked=null;icon='📍';$('new').reset();paint();$('sug').innerHTML='';
+$('add').textContent='Guardar misión';$('cancel').hidden=true;
+}
+function edit(m){
+view('home');resetForm();editing=m;icon=m.emoji;paint();
+$('desc').value=m.descripcion;$('place').value=m.lugar||'';$('date').value=m.fecha||'';
+$('hh').value=m.hora?m.hora.slice(0,2):'';$('mm').value=m.hora?m.hora.slice(3,5):'';
+picked=m.lat!=null?{lat:m.lat,lng:m.lng}:null;
+document.querySelectorAll('[name=av]').forEach(c=>c.checked=m.avisos.includes(+c.value));
+$('add').textContent='Guardar cambios';$('cancel').hidden=false;$('new').scrollIntoView();
+}
+$('cancel').onclick=resetForm;
+function save(row){
+if(!editing)return db.from('misiones').insert(row);
+if(Date.parse(row.inicio)!==Date.parse(editing.inicio))row.enviados=[];
+return db.from('misiones').update(row).eq('id',editing.id);
 }
 $('new').onsubmit=async e=>{
 e.preventDefault();
@@ -153,22 +208,24 @@ if(!h&&m)return say('Elige también la hora.');
 const avisos=[...document.querySelectorAll('[name=av]:checked')].map(c=>+c.value);
 if(avisos.length&&!($('date').value&&h))return say('Para recibir avisos, pon fecha y hora.');
 $('add').disabled=true;
-const{error}=await db.from('misiones').insert({descripcion:desc,lugar:$('place').value.trim()||null,lat:picked?.lat??null,lng:picked?.lng??null,fecha:$('date').value||null,hora:h?h+':'+(m||'00'):null,emoji:icon,avisos,inicio:$('date').value&&h?new Date($('date').value+'T'+h+':'+(m||'00')).toISOString():null});
+const{error}=await save({descripcion:desc,lugar:$('place').value.trim()||null,lat:picked?.lat??null,lng:picked?.lng??null,fecha:$('date').value||null,hora:h?h+':'+(m||'00'):null,emoji:icon,avisos,inicio:$('date').value&&h?new Date($('date').value+'T'+h+':'+(m||'00')).toISOString():null});
 $('add').disabled=false;
 if(error)return say('No se ha guardado: '+error.message);
-$('new').reset();picked=null;icon='📍';paint();$('sug').innerHTML='';say('Misión guardada');load();
+say(editing?'Cambios guardados.':'Misión guardada');resetForm();load();
 };
 $('app').addEventListener('click',async e=>{
 const{id,a}=e.target.dataset;if(!id)return;
 const q=db.from('misiones');
 const m=ms.find(x=>x.id===id);
+if(a==='edit')return edit(m);
+if(a==='del'&&editing?.id===id)resetForm();
 const{error}=a==='del'?await q.delete().eq('id',id):await q.update({completada:!m.completada}).eq('id',id);
 if(error)return say('No se ha guardado: '+error.message);
 say(a==='done'&&!m.completada?'Misión superada. La tienes en Archivo.':'');load();
 });
 function view(v){
-['home','arch','conf'].forEach(x=>$(x).hidden=x!==v);
-$('title').textContent={home:'Misiones',arch:'Archivo',conf:'Configuración'}[v];
+['home','cal','arch','conf'].forEach(x=>$(x).hidden=x!==v);
+$('title').textContent={home:'Misiones',cal:'Calendario',arch:'Archivo',conf:'Configuración'}[v];
 $('nav').hidden=true;$('menu').setAttribute('aria-expanded',false);say('');
 }
 $('menu').onclick=()=>{$('nav').hidden=!$('nav').hidden;$('menu').setAttribute('aria-expanded',!$('nav').hidden)};
