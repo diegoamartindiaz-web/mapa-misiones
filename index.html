@@ -55,6 +55,7 @@ label.av{display:inline-flex;gap:6px;align-items:center;margin:8px 12px 0 0}labe
 <section id="app" hidden>
 <div id="home">
 <div id="map"></div>
+<p id="mapnote"></p>
 <form id="new">
 <textarea id="desc" rows="2" maxlength="500" placeholder="Descripción" required></textarea>
 <input id="place" placeholder="Lugar: calle, clínica, tienda…" autocomplete="off">
@@ -85,7 +86,7 @@ label.av{display:inline-flex;gap:6px;align-items:center;margin:8px 12px 0 0}labe
 <button type="button" id="notif">Activar notificaciones en este móvil</button>
 </form>
 <button id="out">Cerrar sesión</button>
-<small>Versión 0.6</small>
+<small>Versión 0.7</small>
 </section>
 </main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
@@ -150,9 +151,15 @@ suggest('city','citysug',()=>({includedPrimaryTypes:['(cities)']}),p=>cityPos=p)
 function draw(){
 drawCal();
 if(gmap){
-info?.close();pins.forEach(p=>p.map=null);pins=[];const box=new google.maps.LatLngBounds();
-ms.filter(m=>m.lat!=null&&!m.completada).forEach(m=>{const el=document.createElement('div');el.textContent=m.emoji;el.style.fontSize='30px';
-const position={lat:m.lat,lng:m.lng};const pin=new google.maps.marker.AdvancedMarkerElement({map:gmap,position,content:el,title:m.descripcion,gmpClickable:true});pin.addListener('click',()=>popup(m,pin));pins.push(pin);box.extend(position)});
+info?.close();pins.forEach(p=>p.setMap(null));pins=[];const box=new google.maps.LatLngBounds();
+const pending=ms.filter(m=>!m.completada);
+pending.filter(m=>m.lat!=null&&m.lng!=null).forEach(m=>{try{
+const position={lat:Number(m.lat),lng:Number(m.lng)};
+const pin=new google.maps.Marker({map:gmap,position,title:m.descripcion,label:{text:m.emoji,fontSize:'20px'},icon:{path:google.maps.SymbolPath.CIRCLE,scale:19,fillColor:COLORS[m.emoji]||COLORS['📍'],fillOpacity:1,strokeColor:'#170f2b',strokeWeight:2}});
+pin.addListener('click',()=>popup(m,pin));pins.push(pin);box.extend(position);
+}catch(e){console.error(e);say('No se ha podido dibujar un marcador: '+e.message)}});
+const sin=pending.filter(m=>m.lat==null).length;
+$('mapnote').textContent='En el mapa: '+pins.length+' de '+pending.length+' misiones activas.'+(sin?' Sin ubicación: '+sin+' (edítalas y elige una sugerencia).':'');
 if(pins.length===1){gmap.setCenter(box.getCenter());gmap.setZoom(15)}else if(pins.length)gmap.fitBounds(box);else if(perfil.lat!=null){gmap.setCenter({lat:perfil.lat,lng:perfil.lng});gmap.setZoom(13)}
 }
 $('xp').textContent=ms.filter(m=>m.completada).length*cfg.xp_por_mision+' XP';
@@ -199,10 +206,10 @@ info=info||new google.maps.InfoWindow();info.setContent(d);info.open({map:gmap,a
 function showEdit(pos){
 if(!gmap){$('emap').textContent='El mapa no está disponible.';return}
 emap=emap||new google.maps.Map($('emap'),{mapId:'DEMO_MAP_ID',colorScheme:'DARK',disableDefaultUI:true,zoomControl:true});
-if(epin)epin.map=null;
+if(epin)epin.setMap(null);
 const c=pos||(perfil.lat!=null?{lat:perfil.lat,lng:perfil.lng}:{lat:40.4168,lng:-3.7038});
 emap.setCenter(c);emap.setZoom(pos?16:11);
-epin=pos?new google.maps.marker.AdvancedMarkerElement({map:emap,position:pos}):null;
+epin=pos?new google.maps.Marker({map:emap,position:pos}):null;
 }
 $('dlg').addEventListener('close',()=>{if(editing)resetForm()});
 function resetForm(){
